@@ -10,6 +10,7 @@ import {
   X,
   ShieldCheck,
   LogOut,
+  KeyRound,
 } from 'lucide-react';
 
 export default function TopNav({
@@ -30,6 +31,17 @@ export default function TopNav({
   const fileInputRef = useRef(null);
   const [ghOpen, setGhOpen] = useState(false);
   const [ghUrl, setGhUrl] = useState('https://github.com/octocat/Hello-World');
+  const [apiOpen, setApiOpen] = useState(false);
+  const [apiUrl, setApiUrl] = useState(() => localStorage.getItem('coderipple_api_url') || '');
+  const [geminiKey, setGeminiKey] = useState(() => localStorage.getItem('coderipple_gemini_key') || '');
+
+  const handleSaveApiConfig = (e) => {
+    e.preventDefault();
+    localStorage.setItem('coderipple_api_url', apiUrl.trim());
+    localStorage.setItem('coderipple_gemini_key', geminiKey.trim());
+    setApiOpen(false);
+    window.location.reload();
+  };
 
   const handleFileChange = (e) => {
     const file = e.target.files?.[0];
@@ -146,6 +158,15 @@ export default function TopNav({
           <span>Admin</span>
         </button>
 
+        <button
+          onClick={() => setApiOpen(true)}
+          className="flex items-center gap-1 px-2 py-1.5 rounded text-xs font-medium bg-[#1b1f2a] hover:bg-[#242938] text-slate-300 border border-[#2a3040] transition cursor-pointer"
+          title="Configure Backend API URL & Gemini API Key"
+        >
+          <KeyRound className="w-3.5 h-3.5 text-[#36D6C5]" />
+          <span className="hidden xl:inline">API</span>
+        </button>
+
         {currentUser && (
           <button
             onClick={onLogout}
@@ -192,6 +213,63 @@ export default function TopNav({
                   className="px-3 py-1.5 rounded text-xs font-semibold bg-[#36D6C5] text-[#0d1117] hover:bg-[#2ec2b2] cursor-pointer"
                 >
                   Import Repository
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {apiOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-[#151820] border border-[#2a3040] rounded-lg w-full max-w-md p-4 shadow-2xl">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-[#36D6C5]" />
+                API &amp; Backend Connection
+              </h3>
+              <button onClick={() => setApiOpen(false)} className="text-slate-400 hover:text-white cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveApiConfig} className="space-y-3 text-xs">
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  Backend API URL (optional — e.g. Render URL; blank uses local/built-in engine)
+                </label>
+                <input
+                  type="url"
+                  value={apiUrl}
+                  onChange={(e) => setApiUrl(e.target.value)}
+                  placeholder="https://coderipple-api.onrender.com"
+                  className="w-full px-3 py-2 rounded bg-[#111318] border border-[#2a3040] text-xs text-white focus:outline-none focus:border-[#36D6C5]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  Gemini API Key (optional — enables live Gemini AI proposals in browser mode)
+                </label>
+                <input
+                  type="password"
+                  value={geminiKey}
+                  onChange={(e) => setGeminiKey(e.target.value)}
+                  placeholder="AIza..."
+                  className="w-full px-3 py-2 rounded bg-[#111318] border border-[#2a3040] text-xs text-white focus:outline-none focus:border-[#36D6C5]"
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setApiOpen(false)}
+                  className="px-3 py-1.5 rounded text-xs text-slate-300 hover:bg-[#1f2430] cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-3 py-1.5 rounded text-xs font-semibold bg-[#36D6C5] text-[#0d1117] hover:bg-[#2ec2b2] cursor-pointer"
+                >
+                  Save &amp; Reload
                 </button>
               </div>
             </form>

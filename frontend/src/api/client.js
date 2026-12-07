@@ -335,6 +335,32 @@ async function handleLocalApi(pathWithQuery, options = {}) {
     saveDb(db);
     return jsonResp({ projectName: db.projectName, files: db.files, graph: buildGraph(db.files) });
   }
+  if (rawPath === '/api/project/import-github' && method === 'POST') {
+    const repoUrl = (body.repoUrl || '').trim().replace(/\/+$/, '');
+    const parts = repoUrl.split('github.com/').pop().split('/');
+    if (parts.length < 2) return jsonResp({ detail: 'URL must be https://github.com/owner/repo' }, 400);
+    const [owner, repo] = [parts[0], parts[1].replace(/\.git$/, '')];
+    try {
+      const treeRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/git/trees/HEAD?recursive=1`);
+      if (!treeRes.ok) return jsonResp({ detail: `GitHub fetch failed (${treeRes.status})` }, 400);
+      const treeData = await treeRes.json();
+      const allowed = ['.cpp', '.h', '.hpp', '.c', '.py', '.js', '.jsx', '.ts', '.tsx', '.json', '.md'];
+      const blobs = (treeData.tree || []).filter((t) => t.type === 'blob' && allowed.some((ext) => t.path.endsWith(ext))).slice(0, 25);
+      const nextFiles = {};
+      await Promise.all(
+        blobs.map(async (b) => {
+          const rawRes = await fetch(`https://raw.githubusercontent.com/${owner}/${repo}/HEAD/${b.path}`);
+          if (rawRes.ok) nextFiles[b.path] = await rawRes.text();
+        })
+      );
+      db.projectName = `${owner}/${repo}`;
+      db.files = nextFiles;
+      saveDb(db);
+      return jsonResp({ projectName: db.projectName, files: db.files, graph: buildGraph(db.files) });
+    } catch (e) {
+      return jsonResp({ detail: `GitHub import error: ${e.message}` }, 400);
+    }
+  }
 
   // Analysis
   if (rawPath === '/api/analyze/dependencies') return jsonResp(computeRipple(graph, body.targetFunction || '', body.targetFile || ''));
@@ -359,6 +385,40 @@ async function handleLocalApi(pathWithQuery, options = {}) {
   }
   if (rawPath === '/api/simulate/generate') {
     const orig = db.files[body.filePath] || '';
+    const geminiKey = (localStorage.getItem('coderipple_gemini_key') || '').trim();
+    if (geminiKey) {
+      try {
+        const gRes = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{
+                parts: [{
+                  text: `You are CodeRipple AI. Modify ${body.filePath} (${body.targetFunction || 'file'}) for instruction: ${body.instruction}. Return JSON with proposedCode (full file string), explanation, alternatives ([{title, description, code}]).\n\nOriginal:\n${orig}`,
+                }],
+              }],
+              generationConfig: { responseMimeType: 'application/json', temperature: 0.2 },
+            }),
+          }
+        );
+        if (gRes.ok) {
+          const gData = await gRes.json();
+          const parsed = JSON.parse(gData.candidates[0].content.parts[0].text);
+          if (parsed?.proposedCode) {
+            return jsonResp({
+              mode: 'ai_api',
+              proposedCode: parsed.proposedCode,
+              explanation: parsed.explanation || 'Generated via Gemini API.',
+              alternatives: parsed.alternatives || [{ title: 'Gemini AI Proposal', description: 'Generated using your Gemini API key.', code: parsed.proposedCode }],
+            });
+          }
+        }
+      } catch {
+        // fallback to local demo
+      }
+    }
     let proposed = orig;
     if (orig.includes('calculateTotal') && (body.instruction || '').toLowerCase().includes('discount')) {
       proposed = orig.replace(
@@ -620,7 +680,6 @@ export function installApiClient() {
   if (typeof window === 'undefined' || window.__coderippleFetchInstalled) return;
   window.__coderippleFetchInstalled = true;
   const nativeFetch = window.fetch.bind(window);
-  const configuredBase = (localStorage.getItem('coderipple_api_url') || import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 
   window.fetch = async (input, init) => {
     const urlStr = typeof input === 'string' ? input : input?.url || '';
@@ -628,6 +687,7 @@ export function installApiClient() {
       return nativeFetch(input, init);
     }
 
+    const configuredBase = (localStorage.getItem('coderipple_api_url') || import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
     const targetUrl = configuredBase ? `${configuredBase}${urlStr}` : urlStr;
     try {
       const res = await nativeFetch(targetUrl, init);
