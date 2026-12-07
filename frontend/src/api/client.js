@@ -290,8 +290,8 @@ async function handleLocalApi(pathWithQuery, options = {}) {
   const [rawPath, qs = ''] = pathWithQuery.split('?');
   const params = new URLSearchParams(qs);
   const method = (options.method || 'GET').toUpperCase();
-  const headers = options.headers || {};
-  const isAdmin = (headers['X-CodeRipple-Role'] || '').toLowerCase() === 'admin';
+  const hdrs = new Headers(options.headers || {});
+  const isAdmin = (hdrs.get('x-coderipple-role') || '').toLowerCase() === 'admin';
   let body = {};
   if (typeof options.body === 'string') {
     try { body = JSON.parse(options.body); } catch { body = {}; }
@@ -303,6 +303,8 @@ async function handleLocalApi(pathWithQuery, options = {}) {
   // Auth
   if (rawPath === '/api/auth/register' && method === 'POST') {
     const email = (body.email || '').trim().toLowerCase();
+    if (!email || !email.includes('@')) return jsonResp({ detail: 'Please enter a valid email address.' }, 400);
+    if ((body.password || '').length < 4) return jsonResp({ detail: 'Password must be at least 4 characters.' }, 400);
     if (db.users.some((u) => u.email === email)) return jsonResp({ detail: 'An account with this email already exists.' }, 409);
     const role = body.role === 'admin' ? (body.adminPasscode === 'admin123' ? 'admin' : null) : 'developer';
     if (!role) return jsonResp({ detail: 'Invalid Admin passcode for Admin registration.' }, 403);
@@ -318,7 +320,7 @@ async function handleLocalApi(pathWithQuery, options = {}) {
     return jsonResp({ token: btoa(JSON.stringify({ id: user.id })), user });
   }
   if (rawPath === '/api/auth/me') {
-    const tok = (headers.Authorization || '').replace('Bearer ', '').trim();
+    const tok = (hdrs.get('authorization') || '').replace('Bearer ', '').trim();
     try {
       const parsed = JSON.parse(atob(tok));
       const user = db.users.find((u) => u.id === parsed.id);
@@ -691,11 +693,14 @@ export function installApiClient() {
     const targetUrl = configuredBase ? `${configuredBase}${urlStr}` : urlStr;
     try {
       const res = await nativeFetch(targetUrl, init);
-      const ct = res.headers.get('content-type') || '';
-      if (ct.includes('application/json') || ct.includes('text/csv') || ct.includes('text/markdown') || res.status !== 404) {
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      const isRealApi =
+        !ct.includes('text/html') &&
+        (ct.includes('application/json') || ct.includes('text/csv') || ct.includes('text/markdown'));
+      if (isRealApi) {
         return res;
       }
-      // Static hosts (e.g., GitHub Pages) return 404 HTML for /api/* -> use local engine
+      // Static hosts (e.g., GitHub Pages returning 404/405 HTML for /api/*) -> use local engine
       return handleLocalApi(urlStr, init);
     } catch {
       return handleLocalApi(urlStr, init);
