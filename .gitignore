@@ -1,0 +1,8 @@
+node_modules/
+frontend/dist/
+__pycache__/
+*.pyc
+*.pyo
+backend/.env
+backend/coderipple.db
+.DS_Store
